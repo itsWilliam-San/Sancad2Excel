@@ -2,7 +2,7 @@ import os
 
 import openpyxl
 from flux_sdk import Plugin
-from flux_sdk.network import Intermediate, Primary, System
+from flux_sdk.network import IntermediateDTO, PrimaryDTO, System
 from openpyxl.worksheet.worksheet import Worksheet
 from pydantic import BaseModel
 
@@ -14,28 +14,38 @@ class RunExportXLSVParams(BaseModel):
     network: System
     expessura: float
 
+
 # --- CONFIGURAÇÕES DE EXPORTAÇÃO ---
 TEMPLATE_PATH: str = "./template.xlsx"
 OUTPUT_DIR: str = "./output/"
 FIRST_ROW: int = 15
 LAST_ROW: int = 39
 
+
 # --- 1. FUNÇÕES AUXILIARES DE VALIDAÇÃO E CONFIGURAÇÃO ---
-def _load_and_validate_system(system_data: System) -> tuple[System, dict[str, Primary], dict[str, Intermediate]]:
+def _load_and_validate_system(
+    system_data: System,
+) -> tuple[System, dict[str, PrimaryDTO], dict[str, IntermediateDTO]]:
     plugin.logger.debug(os.path.curdir)
     if not os.path.exists(TEMPLATE_PATH):
-        raise FileNotFoundError(f"Arquivo de template não encontrado em: {TEMPLATE_PATH}")
+        raise FileNotFoundError(
+            f"Arquivo de template não encontrado em: {TEMPLATE_PATH}"
+        )
 
-    primary_dict: dict[str, Primary] = {p.ID: p for p in system_data.primary}
-    inter_dict: dict[str, Intermediate] = {i.ID: i for i in (system_data.Intermediates or [])}
+    primary_dict: dict[str, PrimaryDTO] = {p.ID: p for p in system_data.Primary}
+    inter_dict: dict[str, IntermediateDTO] = {
+        i.ID: i for i in (system_data.Intermediates or [])
+    }
     return system_data, primary_dict, inter_dict
 
 
-def _find_segment_nodes(segment, primaries: list[Primary], primary_dict: dict[str, Primary]) -> tuple[Primary, Primary]:
+def _find_segment_nodes(
+    segment, primaries: list[PrimaryDTO], primary_dict: dict[str, PrimaryDTO]
+) -> tuple[PrimaryDTO, PrimaryDTO]:
     """Localiza os nós de montante e jusante correspondentes ao segmento."""
     seg_id = segment.ID
-    upstream_pv: Primary | None = None
-    downstream_pv: Primary | None = None
+    upstream_pv: PrimaryDTO | None = None
+    downstream_pv: PrimaryDTO | None = None
 
     for p in primaries:
         downstream_conn = p.DownstreamConnection
@@ -46,18 +56,24 @@ def _find_segment_nodes(segment, primaries: list[Primary], primary_dict: dict[st
             break
 
     if not upstream_pv or not downstream_pv:
-        raise ValueError(f"O segmento {seg_id} não possui um Montante e Jusante válidos.")
+        raise ValueError(
+            f"O segmento {seg_id} não possui um Montante e Jusante válidos."
+        )
 
     return upstream_pv, downstream_pv
 
 
-def _validate_segment_constraints(segment, inter_ids: list, inter_dist: float | None) -> None:
+def _validate_segment_constraints(
+    segment, inter_ids: list, inter_dist: float | None
+) -> None:
     """Valida as restrições de distância e limites de linhas do template para o segmento."""
     seg_id = segment.ID
     seg_total_length = segment.pipe.Length
 
     if inter_ids and inter_dist is None:
-        raise ValueError(f"O segmento {seg_id} contém estacas intermediárias, porém não foi indicada a distância entre estacas.")
+        raise ValueError(
+            f"O segmento {seg_id} contém estacas intermediárias, porém não foi indicada a distância entre estacas."
+        )
 
     if inter_dist is not None:
         covered_dist = len(inter_ids) * inter_dist
@@ -87,7 +103,7 @@ def _write_station_row(
     slope: float,
     invert_level: float,
     diameter: float,
-    obs: str = ""
+    obs: str = "",
 ) -> None:
     """Escreve os dados e fórmulas padronizadas de uma linha (estaca ou PV) na planilha."""
     ws.cell(row=row, column=1, value=rn)
@@ -106,7 +122,7 @@ def _write_station_row(
     ws.cell(row=row, column=14, value=obs)
 
 
-def _extract_rn(pv_data: Primary) -> str:
+def _extract_rn(pv_data: PrimaryDTO) -> str:
     """Extrai o valor de RN das propriedades (psets) de um PV se disponível."""
     if pv_data.psets and isinstance(pv_data.psets, dict):
         topo_data = pv_data.psets.get("Topo")
@@ -118,11 +134,11 @@ def _extract_rn(pv_data: Primary) -> str:
 # --- 3. PROCESSAMENTO DE CADA SEGMENTO ---
 def _process_segment(
     segment,
-    primaries: list[Primary],
-    primary_dict: dict[str, Primary],
-    inter_dict: dict[str, Intermediate],
+    primaries: list[PrimaryDTO],
+    primary_dict: dict[str, PrimaryDTO],
+    inter_dict: dict[str, IntermediateDTO],
     ws: Worksheet,
-    expessure: float
+    expessure: float,
 ) -> None:
     """Processa um segmento individual populando a planilha."""
     seg_id = segment.ID
@@ -147,7 +163,8 @@ def _process_segment(
     kind = connection.kind if connection else ""
 
     _write_station_row(
-        ws, current_row,
+        ws,
+        current_row,
         rn=rn_up,
         id_val=upstream_pv.ID,
         stake_name="",
@@ -171,7 +188,8 @@ def _process_segment(
         cumulative_distance += inter_dist
 
         _write_station_row(
-            ws, current_row,
+            ws,
+            current_row,
             rn="",
             id_val="",
             stake_name=i_id,
@@ -179,20 +197,25 @@ def _process_segment(
             terrain_level=inter_data.TerrainLevel,
             slope=slope,
             invert_level=inter_data.InvertLevel,
-            diameter=expessure
+            diameter=expessure,
         )
         current_row += 1
 
     cumulative_distance = seg_total_length
 
     inv_conn = connection.InvertLevel if connection else None
-    obs_conn = f"{kind}={downstream_pv.TerrainLevel - inv_conn:.2f}" if kind and inv_conn is not None else ""
+    obs_conn = (
+        f"{kind}={downstream_pv.TerrainLevel - inv_conn:.2f}"
+        if kind and inv_conn is not None
+        else ""
+    )
     # --- C. PV DE JUSANTE ---
     if current_row <= LAST_ROW and downstream_pv:
         rn_down = _extract_rn(downstream_pv)
 
         _write_station_row(
-            ws, current_row,
+            ws,
+            current_row,
             rn=rn_down,
             id_val=downstream_pv.ID,
             stake_name="",
@@ -201,7 +224,7 @@ def _process_segment(
             slope=slope,
             invert_level=downstream_pv.InvertLevel,
             diameter=expessure,
-            obs=obs_conn
+            obs=obs_conn,
         )
 
 
@@ -223,7 +246,7 @@ def export_network_to_xlsx(network: System, expessura: float) -> int:
 
             _process_segment(
                 segment=segment,
-                primaries=system_data.primary,
+                primaries=system_data.Primary,
                 primary_dict=primary_dict,
                 inter_dict=inter_dict,
                 ws=ws,
