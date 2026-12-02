@@ -2,7 +2,7 @@ import os
 
 import openpyxl
 from flux_sdk import Plugin
-from flux_sdk.network import IntermediateDTO, PrimaryDTO, System
+from flux_sdk.network import IntermediateDTO, PrimaryDTO, Segment, System
 from openpyxl.worksheet.worksheet import Worksheet
 from pydantic import BaseModel
 
@@ -40,7 +40,7 @@ def _load_and_validate_system(
 
 
 def _find_segment_nodes(
-    segment, primaries: list[PrimaryDTO], primary_dict: dict[str, PrimaryDTO]
+    segment: Segment, primaries: list[PrimaryDTO], primary_dict: dict[str, PrimaryDTO]
 ) -> tuple[PrimaryDTO, PrimaryDTO]:
     """Localiza os nós de montante e jusante correspondentes ao segmento."""
     seg_id = segment.ID
@@ -64,11 +64,11 @@ def _find_segment_nodes(
 
 
 def _validate_segment_constraints(
-    segment, inter_ids: list, inter_dist: float | None
+    segment: Segment, inter_ids: list, inter_dist: float | None
 ) -> None:
     """Valida as restrições de distância e limites de linhas do template para o segmento."""
     seg_id = segment.ID
-    seg_total_length = segment.pipe.Length
+    seg_total_length = segment.Pipe.Length
 
     if inter_ids and inter_dist is None:
         raise ValueError(
@@ -133,7 +133,7 @@ def _extract_rn(pv_data: PrimaryDTO) -> str:
 
 # --- 3. PROCESSAMENTO DE CADA SEGMENTO ---
 def _process_segment(
-    segment,
+    segment: Segment,
     primaries: list[PrimaryDTO],
     primary_dict: dict[str, PrimaryDTO],
     inter_dict: dict[str, IntermediateDTO],
@@ -146,7 +146,7 @@ def _process_segment(
 
     inter_ids = segment.Intermediates or []
     inter_dist = segment.IntermediateDistance
-    pipe = segment.pipe
+    pipe = segment.Pipe
     slope = pipe.Slope
     seg_total_length = pipe.Length
 
@@ -159,7 +159,7 @@ def _process_segment(
 
     # --- A. PV DE MONTANTE ---
     rn_up = _extract_rn(upstream_pv)
-    connection = segment.connection
+    connection = segment.Connection
     kind = connection.kind if connection else ""
 
     _write_station_row(
@@ -272,6 +272,7 @@ def export_xlsv(params: RunExportXLSVParams):
     result = export_network_to_xlsx(network, params.expessura)
     if not result:
         raise RuntimeError("Falha na geração dos arquivos Excel.")
+        
 
     return f"Arquivo(s) gerado(s) com sucesso. ({result} arquivo(s) de segmentos criados) na pasta {OUTPUT_DIR}"
 
